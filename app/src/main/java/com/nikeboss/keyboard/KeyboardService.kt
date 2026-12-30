@@ -36,6 +36,8 @@ class KeyboardService : InputMethodService() {
 
     private val main = Handler(Looper.getMainLooper())
     private var novaPanel: LinearLayout? = null
+    private var userWords = UserWords()
+
     private var novaRequest = 0 // растёт при отмене и смене поля: старые ответы выбрасываются
 
     private val vibrator: Vibrator by lazy {
@@ -47,6 +49,7 @@ class KeyboardService : InputMethodService() {
 
     override fun onCreate() {
         super.onCreate()
+        loadUserWords()
         thread {
             ruDictionary = loadDictionary("dict_ru.txt")
             enDictionary = loadDictionary("dict_en.txt")
@@ -114,6 +117,7 @@ class KeyboardService : InputMethodService() {
         autoSpace = false
         lastCharWasSpace = false
         closeNova()
+        loadUserWords() // в настройках слова могли стереть
         keyboardView?.onShow(numericMode())
         updateSuggestions()
     }
@@ -139,12 +143,32 @@ class KeyboardService : InputMethodService() {
         return (if (russian) ruDictionary else enDictionary)?.nextLetters(word).orEmpty()
     }
 
+    private fun prefs() = getSharedPreferences("nikeboss_keyboard", Context.MODE_PRIVATE)
+
+    private fun loadUserWords() {
+        userWords = UserWords(prefs().getStringSet("user_words", null).orEmpty())
+    }
+
+    /** Запоминает незнакомое словарям слово. Пароли и режим инкогнито не учитываются. */
+    private fun learnWord(ic: InputConnection) {
+        if (!isPlainTextField()) return
+        val options = currentInputEditorInfo?.imeOptions ?: 0
+        if (options and EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING != 0) return
+        val word = TextRules.currentWord(ic.getTextBeforeCursor(48, 0) ?: "")
+        if (word.length < 3) return
+        val russian = word.lowercase().any { it in 'а'..'я' || it == 'ё' }
+        val known = if (russian) spellChecker?.isKnown(word) else enDictionary?.contains(word)
+        if (known != false) return
+        userWords.add(word)
+        prefs().edit().putStringSet("user_words", userWords.serialize()).apply()
+    }
+
     /** Подчёркивает неизвестное русское слово перед курсором. */
     private fun markMisspelled(ic: InputConnection) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S || !isPlainTextField()) return
         val checker = spellChecker ?: return
         val word = TextRules.currentWord(ic.getTextBeforeCursor(48, 0) ?: "")
-        if (!TextRules.shouldSpellCheck(word) || checker.isKnown(word)) return
+        if (!TextRules.shouldSpellCheck(word) || checker.isKnown(word) || userWords.isKnown(word)) return
         val fixes = ruDictionary?.corrections(word).orEmpty().map { TextRules.matchCase(word, it) }
         val marked = SpannableString(word)
         marked.setSpan(
@@ -315,7 +339,10 @@ class KeyboardService : InputMethodService() {
                 sendEnter(ic)
             }
             KeyboardView.KEY_SPACE -> {
-                if (!hadAutoSpace && !lastCharWasSpace) markMisspelled(ic)
+                if (!hadAutoSpace && !lastCharWasSpace) {
+                    learnWord(ic)
+                    markMisspelled(ic)
+                }
                 if (hadAutoSpace) {
                     lastCharWasSpace = true
                 } else if (lastCharWasSpace && isPlainTextField() &&
@@ -344,7 +371,10 @@ class KeyboardService : InputMethodService() {
                     ic.endBatchEdit()
                     autoSpace = true
                 } else {
-                    if (TextRules.isPunctuation(text[0])) markMisspelled(ic)
+                    if (TextRules.isPunctuation(text[0])) {
+                        learnWord(ic)
+                        markMisspelled(ic)
+                    }
                     ic.commitText(text, 1)
                 }
             }
@@ -372,7 +402,10 @@ class KeyboardService : InputMethodService() {
         val cyrillic = word.any { it in 'а'..'я' || it in 'А'..'Я' || it == 'ё' || it == 'Ё' }
         val dictionary = if (cyrillic) ruDictionary else enDictionary
         val found = dictionary?.suggest(word).orEmpty()
-        val words = found.ifEmpty { dictionary?.corrections(word).orEmpty() }.map { TextRules.matchCase(word, it) }
+        val own = userWords.suggest(word)
+        val words = (own + found).ifEmpty {
+            if (userWords.isKnown(word)) emptyList() else dictionary?.corrections(word).orEmpty()
+        }.distinct().take(3).map { TextRules.matchCase(word, it) }
         suggestionViews.forEachIndexed { i, view -> view.text = words.getOrNull(i) ?: "" }
     }
 

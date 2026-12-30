@@ -405,7 +405,11 @@ class KeyboardView(context: Context) : View(context) {
         if (label.isEmpty()) return
 
         textPaint.color = textColor
-        textPaint.textSize = k.rect.height() * (if (label.length > 1) 0.3f else 0.4f)
+        textPaint.textSize = k.rect.height() * when {
+            k.kind == Kind.ENTER && label == "↵" -> 0.7f
+            label.length > 1 -> 0.3f
+            else -> 0.4f
+        }
         val centerY = k.rect.centerY() - (textPaint.descent() + textPaint.ascent()) / 2
         canvas.drawText(label, k.rect.centerX(), centerY, textPaint)
 

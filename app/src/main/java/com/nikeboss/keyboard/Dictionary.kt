@@ -13,6 +13,8 @@ class Dictionary(wordsByFrequency: List<String>) {
         entries.forEach { map[it.key] = minOf(it.rank, map[it.key] ?: it.rank) }
     }
 
+    fun contains(word: String) = normalize(word) in ranks
+
     private fun lowerBound(p: String): Int {
         var low = 0
         var high = entries.size

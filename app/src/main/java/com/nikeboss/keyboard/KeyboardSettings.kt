@@ -37,6 +37,11 @@ class KeyboardSettings : Activity() {
             android.widget.Toast.makeText(this, "Сохранено", android.widget.Toast.LENGTH_SHORT).show()
         }
 
+        findViewById<Button>(R.id.button_clear_words).setOnClickListener {
+            prefs.edit().remove("user_words").apply()
+            android.widget.Toast.makeText(this, "Мои слова стёрты", android.widget.Toast.LENGTH_SHORT).show()
+        }
+
         vibSwitch.isChecked = prefs.getBoolean("vibration", true)
         soundSwitch.isChecked = prefs.getBoolean("sound", true)
         heightSeek.progress = prefs.getInt("height", 60).coerceIn(45, 85) - 45

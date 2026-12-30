@@ -54,6 +54,14 @@ class LogicTest {
         assertEquals(-1, TouchModel.pick(95f, 50f, keys, emptyMap()))
     }
 
+    @Test fun learnsUserWordAfterTwoTimes() {
+        val words = UserWords()
+        words.add("Щас")
+        assertFalse(words.isKnown("щас"))
+        words.add("щас")
+        assertEquals(listOf("щас"), UserWords(words.serialize()).suggest("ща"))
+    }
+
     @Test fun wordAndCase() {
         assertEquals("при", TextRules.currentWord("Ну (при"))
         assertEquals("", TextRules.currentWord("2026"))
