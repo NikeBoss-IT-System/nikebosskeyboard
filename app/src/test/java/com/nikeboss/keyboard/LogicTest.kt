@@ -37,6 +37,23 @@ class LogicTest {
         assertFalse(TextRules.isDoubleSpacePeriod(" "))
     }
 
+    @Test fun bigSpellList() {
+        val checker = SpellChecker(File("src/main/assets/spell_ru.bin").readBytes())
+        listOf("привет", "клавиатура", "а", "ёлка").forEach { assertTrue(it, checker.isKnown(it)) }
+        assertFalse(checker.isKnown("прювет"))
+    }
+
+    @Test fun typoCorrection() {
+        assertTrue(load("ru").corrections("прмвет").contains("привет"))
+    }
+
+    @Test fun touchNearBorderFollowsDictionary() {
+        val keys = listOf(TouchModel.Target('а', 0f, 0f, 100f, 100f), TouchModel.Target('п', 100f, 0f, 200f, 100f))
+        assertEquals(1, TouchModel.pick(95f, 50f, keys, mapOf('п' to 1f)))
+        assertEquals(0, TouchModel.pick(50f, 50f, keys, mapOf('п' to 1f)))
+        assertEquals(-1, TouchModel.pick(95f, 50f, keys, emptyMap()))
+    }
+
     @Test fun wordAndCase() {
         assertEquals("при", TextRules.currentWord("Ну (при"))
         assertEquals("", TextRules.currentWord("2026"))

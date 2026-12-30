@@ -43,6 +43,10 @@ class KeyboardView(context: Context) : View(context) {
 
     private enum class Kind { CHAR, SHIFT, DELETE, ENTER, SPACE, LANG, SYMBOLS, LETTERS, SPACER }
 
+    enum class Numeric { NONE, NUMBER, PHONE }
+
+    private var numeric = Numeric.NONE
+
     private enum class ShiftState { OFF, ONCE, LOCK }
 
     private class Key(val kind: Kind, val label: String = "", val weight: Float = 1f) {
@@ -62,7 +66,7 @@ class KeyboardView(context: Context) : View(context) {
     private val symRows = listOf(
         listOf("1", "2", "3", "4", "5", "6", "7", "8", "9", "0"),
         listOf("@", "#", "₽", "%", "&", "-", "+", "(", ")", "/"),
-        listOf("*", "\"", "'", ":", ";", "!", "?")
+        listOf("*", "\"", "'", ":", ";", "!", "?", "_")
     )
 
     // Дополнительные символы по долгому нажатию (цифры верхнего ряда добавляются отдельно)
@@ -181,7 +185,14 @@ class KeyboardView(context: Context) : View(context) {
 
     private fun buildRows(): List<List<Key>> {
         val result = ArrayList<List<Key>>()
-        if (symbols) {
+        if (numeric != Numeric.NONE) {
+            val phone = numeric == Numeric.PHONE
+            fun chars(s: String) = charKeys(s.split(" "))
+            result.add(chars(if (phone) "1 2 3 +" else "1 2 3 -") + Key(Kind.DELETE, "⌫"))
+            result.add(chars(if (phone) "4 5 6 -" else "4 5 6 +") + Key(Kind.SPACE))
+            result.add(chars(if (phone) "7 8 9 ( )" else "7 8 9 / :"))
+            result.add(chars(if (phone) "* 0 #" else ", 0 .") + Key(Kind.LETTERS, "ABC") + Key(Kind.ENTER, "➤"))
+        } else if (symbols) {
             result.add(charKeys(symRows[0]))
             result.add(charKeys(symRows[1]))
             result.add(listOf(spacer(1.4f)) + charKeys(symRows[2]) + Key(Kind.DELETE, "⌫", 1.4f))
@@ -272,7 +283,8 @@ class KeyboardView(context: Context) : View(context) {
     }
 
     /** Вызывается сервисом при каждом показе клавиатуры. */
-    fun onShow() {
+    fun onShow(mode: Numeric) {
+        numeric = mode
         symbols = false
         shift = ShiftState.OFF
         emojiMode = false
@@ -396,7 +408,7 @@ class KeyboardView(context: Context) : View(context) {
         val label = when (k.kind) {
             Kind.CHAR -> if (!symbols && shift != ShiftState.OFF) k.label.uppercase() else k.label
             Kind.LANG -> if (isRussian) "RU" else "EN"
-            Kind.SPACE -> "NikeBoss"
+            Kind.SPACE -> if (numeric != Numeric.NONE) "␣" else "NikeBoss"
             else -> k.label
         }
         if (label.isEmpty()) return
@@ -585,7 +597,7 @@ class KeyboardView(context: Context) : View(context) {
     // ───────────────────────── долгое нажатие ─────────────────────────
 
     private fun alternativesFor(k: Key): List<String> {
-        if (k.kind != Kind.CHAR || symbols) return emptyList()
+        if (k.kind != Kind.CHAR || symbols || numeric != Numeric.NONE) return emptyList()
         val result = ArrayList<String>()
         val letters = if (isRussian) ruRows else enRows
         val idx = letters[0].indexOf(k.label)
@@ -665,6 +677,18 @@ class KeyboardView(context: Context) : View(context) {
         return best
     }
 
+    private fun smartKeyAt(x: Float, y: Float): Key? {
+        val plain = keyAt(x, y)
+        if (plain == null || plain.kind != Kind.CHAR || symbols || numeric != Numeric.NONE) return plain
+        if (!plain.label[0].isLetter()) return plain
+        val weights = (context as? KeyboardService)?.nextLetterWeights(isRussian) ?: return plain
+        val keys = rows.flatten().filter { it.kind == Kind.CHAR && it.label[0].isLetter() }
+        val targets = keys.map {
+            TouchModel.Target(it.label[0], it.rect.left, it.rect.top, it.rect.right, it.rect.bottom)
+        }
+        return keys.getOrNull(TouchModel.pick(x, y, targets, weights)) ?: plain
+    }
+
     @SuppressLint("ClickableViewAccessibility")
     override fun onTouchEvent(event: MotionEvent): Boolean {
         val action = event.actionMasked
@@ -695,7 +719,7 @@ class KeyboardView(context: Context) : View(context) {
                 for (heldId in active.filterValues { it.kind == Kind.CHAR }.keys.toList()) {
                     active.remove(heldId)?.let { onKeyUp(it, heldId) }
                 }
-                val key = keyAt(event.getX(i), event.getY(i))
+                val key = smartKeyAt(event.getX(i), event.getY(i))
                 if (key != null) {
                     val id = event.getPointerId(i)
                     active[id] = key
@@ -759,6 +783,7 @@ class KeyboardView(context: Context) : View(context) {
                 rebuild()
             }
             Kind.LETTERS -> {
+                numeric = Numeric.NONE
                 symbols = false
                 rebuild()
             }

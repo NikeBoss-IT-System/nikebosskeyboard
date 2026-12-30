@@ -1,5 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@color/bg_dark">
+<LinearLayout
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:orientation="vertical"
@@ -57,6 +61,22 @@
         android:max="40"
         android:progress="15" />
 
+    <EditText
+        android:id="@+id/edit_nova_token"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="24dp"
+        android:hint="Токен Nova AI"
+        android:inputType="textPassword"
+        android:textColor="@color/text_main"
+        android:textColorHint="@color/text_main" />
+
+    <Button
+        android:id="@+id/button_save_token"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:text="Сохранить токен" />
+
     <TextView
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
@@ -66,3 +86,4 @@
         android:textSize="12sp" />
 
 </LinearLayout>
+</ScrollView>

@@ -7,6 +7,7 @@ import android.os.Bundle
 import android.provider.Settings
 import android.view.inputmethod.InputMethodManager
 import android.widget.Button
+import android.widget.EditText
 import android.widget.SeekBar
 import android.widget.Switch
 
@@ -21,6 +22,13 @@ class KeyboardSettings : Activity() {
         val vibSwitch = findViewById<Switch>(R.id.switch_vibration)
         val soundSwitch = findViewById<Switch>(R.id.switch_sound)
         val heightSeek = findViewById<SeekBar>(R.id.seek_height)
+
+        val tokenField = findViewById<EditText>(R.id.edit_nova_token)
+        tokenField.setText(prefs.getString("nova_token", ""))
+        findViewById<Button>(R.id.button_save_token).setOnClickListener {
+            prefs.edit().putString("nova_token", tokenField.text.toString().trim()).apply()
+            android.widget.Toast.makeText(this, "Сохранено", android.widget.Toast.LENGTH_SHORT).show()
+        }
 
         vibSwitch.isChecked = prefs.getBoolean("vibration", true)
         soundSwitch.isChecked = prefs.getBoolean("sound", true)

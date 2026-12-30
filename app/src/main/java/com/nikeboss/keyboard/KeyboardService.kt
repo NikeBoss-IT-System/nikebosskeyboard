@@ -4,6 +4,12 @@ import android.content.Context
 import android.inputmethodservice.InputMethodService
 import android.media.AudioManager
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import android.text.SpannableString
+import android.text.Spanned
+import android.text.style.SuggestionSpan
+import android.widget.ScrollView
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.text.InputType
@@ -26,6 +32,11 @@ class KeyboardService : InputMethodService() {
     @Volatile private var ruDictionary: Dictionary? = null
     @Volatile private var enDictionary: Dictionary? = null
     private var suggestionViews: List<TextView> = emptyList()
+    @Volatile private var spellChecker: SpellChecker? = null
+
+    private val main = Handler(Looper.getMainLooper())
+    private var novaPanel: LinearLayout? = null
+    private var novaRequest = 0 // растёт при отмене и смене поля: старые ответы выбрасываются
 
     private val vibrator: Vibrator by lazy {
         getSystemService(Context.VIBRATOR_SERVICE) as Vibrator
@@ -39,6 +50,11 @@ class KeyboardService : InputMethodService() {
         thread {
             ruDictionary = loadDictionary("dict_ru.txt")
             enDictionary = loadDictionary("dict_en.txt")
+            spellChecker = try {
+                SpellChecker(assets.open("spell_ru.bin").use { it.readBytes() })
+            } catch (e: java.io.IOException) {
+                null
+            }
         }
     }
 
@@ -61,6 +77,8 @@ class KeyboardService : InputMethodService() {
             orientation = LinearLayout.HORIZONTAL
             setBackgroundColor(Color.parseColor("#0A0A12"))
         }
+        val nova = barText("Nova", Color.parseColor("#B026FF")) { showNovaActions() }
+        bar.addView(nova, LinearLayout.LayoutParams((56 * resources.displayMetrics.density).toInt(), -1))
         suggestionViews = List(3) {
             TextView(this).apply {
                 gravity = Gravity.CENTER
@@ -75,6 +93,14 @@ class KeyboardService : InputMethodService() {
         val view = KeyboardView(this)
         keyboardView = view
 
+        val panel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(Color.parseColor("#1A1A2E"))
+            visibility = View.GONE
+        }
+        novaPanel = panel
+        root.addView(panel, LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+
         root.addView(bar, LinearLayout.LayoutParams.MATCH_PARENT, (40 * resources.displayMetrics.density).toInt())
         root.addView(view, LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
         return root
@@ -84,8 +110,135 @@ class KeyboardService : InputMethodService() {
         super.onStartInputView(info, restarting)
         autoSpace = false
         lastCharWasSpace = false
-        keyboardView?.onShow()
+        closeNova()
+        keyboardView?.onShow(numericMode())
         updateSuggestions()
+    }
+
+    override fun onFinishInput() {
+        super.onFinishInput()
+        closeNova()
+    }
+
+    private fun numericMode(): KeyboardView.Numeric {
+        val type = currentInputEditorInfo?.inputType ?: return KeyboardView.Numeric.NONE
+        return when (type and InputType.TYPE_MASK_CLASS) {
+            InputType.TYPE_CLASS_PHONE -> KeyboardView.Numeric.PHONE
+            InputType.TYPE_CLASS_NUMBER, InputType.TYPE_CLASS_DATETIME -> KeyboardView.Numeric.NUMBER
+            else -> KeyboardView.Numeric.NONE
+        }
+    }
+
+    /** Для умных попаданий. В паролях и почте выключено. */
+    fun nextLetterWeights(russian: Boolean): Map<Char, Float> {
+        if (!isPlainTextField()) return emptyMap()
+        val word = TextRules.currentWord(currentInputConnection?.getTextBeforeCursor(48, 0) ?: "")
+        return (if (russian) ruDictionary else enDictionary)?.nextLetters(word).orEmpty()
+    }
+
+    /** Подчёркивает неизвестное русское слово перед курсором. */
+    private fun markMisspelled(ic: InputConnection) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S || !isPlainTextField()) return
+        val checker = spellChecker ?: return
+        val word = TextRules.currentWord(ic.getTextBeforeCursor(48, 0) ?: "")
+        if (!TextRules.shouldSpellCheck(word) || checker.isKnown(word)) return
+        val fixes = ruDictionary?.corrections(word).orEmpty().map { TextRules.matchCase(word, it) }
+        val marked = SpannableString(word)
+        marked.setSpan(
+            SuggestionSpan(this, fixes.toTypedArray(), SuggestionSpan.FLAG_MISSPELLED),
+            0, word.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+        )
+        ic.beginBatchEdit()
+        ic.deleteSurroundingText(word.length, 0)
+        ic.commitText(marked, 1)
+        ic.endBatchEdit()
+    }
+
+    // ───────────────────────── Nova AI ─────────────────────────
+
+    private fun barText(label: String, color: Int, onClick: () -> Unit) = TextView(this).apply {
+        text = label
+        gravity = Gravity.CENTER
+        textSize = 15f
+        setTextColor(color)
+        val p = (10 * resources.displayMetrics.density).toInt()
+        setPadding(p, p, p, p)
+        setOnClickListener { onClick() }
+    }
+
+    private fun closeNova() {
+        novaRequest++
+        novaPanel?.removeAllViews()
+        novaPanel?.visibility = View.GONE
+    }
+
+    private fun showPanel(message: String, buttons: List<Pair<String, () -> Unit>>) {
+        val panel = novaPanel ?: return
+        panel.removeAllViews()
+        val text = barText(message, Color.parseColor("#E8E8F0")) {}
+        val scroll = ScrollView(this).apply { addView(text) }
+        val maxHeight = (96 * resources.displayMetrics.density).toInt()
+        panel.addView(scroll, -1, if (message.length > 90) maxHeight else -2)
+        val row = LinearLayout(this)
+        (buttons + ("✕" to { closeNova() })).forEach { (label, action) ->
+            row.addView(barText(label, Color.parseColor("#00D4FF"), action), LinearLayout.LayoutParams(0, -2, 1f))
+        }
+        panel.addView(row)
+        panel.visibility = View.VISIBLE
+    }
+
+    private fun showNovaActions() {
+        val token = getSharedPreferences("nikeboss_keyboard", Context.MODE_PRIVATE)
+            .getString("nova_token", "").orEmpty()
+        if (!isPlainTextField()) return showPanel("В этом поле Nova отключена", emptyList())
+        if (token.isEmpty()) return showPanel("Впиши токен Nova в настройках клавиатуры", emptyList())
+
+        val ic = currentInputConnection ?: return
+        val selected = ic.getSelectedText(0)?.toString().orEmpty()
+        val source = selected.ifEmpty { ic.getTextBeforeCursor(2000, 0)?.toString().orEmpty() }
+        if (source.isBlank()) return showPanel("Сначала напиши или выдели текст", emptyList())
+
+        fun action(prompt: String): () -> Unit = {
+            askNova(token, "$prompt Верни только результат без пояснений.\n\n$source", source, selected.isNotEmpty())
+        }
+        showPanel(
+            "Текст уйдёт на сервер Nova и в сторонние нейросети",
+            listOf(
+                "Исправить" to action("Исправь ошибки и знаки препинания, не меняя смысл."),
+                "Вежливее" to action("Перепиши вежливее."),
+                "Спросить" to action("Ответь на это.")
+            )
+        )
+    }
+
+    private fun askNova(token: String, prompt: String, source: String, wasSelection: Boolean) {
+        val request = ++novaRequest
+        showPanel("Nova думает…", emptyList())
+        thread {
+            val result = runCatching { NovaClient.ask(token, prompt) }
+            main.post {
+                if (request != novaRequest) return@post
+                result.onSuccess { reply ->
+                    showPanel(reply, listOf("Вставить" to { insertNova(reply, source, wasSelection) }))
+                }.onFailure {
+                    showPanel("Не получилось: ${it.message}", emptyList())
+                }
+            }
+        }
+    }
+
+    /** Заменяет исходный текст, только если он всё ещё на месте. */
+    private fun insertNova(reply: String, source: String, wasSelection: Boolean) {
+        val ic = currentInputConnection ?: return
+        val current = if (wasSelection) ic.getSelectedText(0) else ic.getTextBeforeCursor(source.length, 0)
+        if (current?.toString() != source) {
+            return showPanel("Текст изменился, ничего не заменено", emptyList())
+        }
+        ic.beginBatchEdit()
+        if (!wasSelection) ic.deleteSurroundingText(source.length, 0)
+        ic.commitText(reply, 1)
+        ic.endBatchEdit()
+        closeNova()
     }
 
     override fun onUpdateSelection(
@@ -154,6 +307,7 @@ class KeyboardService : InputMethodService() {
                 sendEnter(ic)
             }
             KeyboardView.KEY_SPACE -> {
+                if (!hadAutoSpace && !lastCharWasSpace) markMisspelled(ic)
                 if (hadAutoSpace) {
                     lastCharWasSpace = true
                 } else if (lastCharWasSpace && isPlainTextField() &&
@@ -182,6 +336,7 @@ class KeyboardService : InputMethodService() {
                     ic.endBatchEdit()
                     autoSpace = true
                 } else {
+                    if (TextRules.isPunctuation(text[0])) markMisspelled(ic)
                     ic.commitText(text, 1)
                 }
             }
@@ -208,7 +363,8 @@ class KeyboardService : InputMethodService() {
         val word = if (isPlainTextField()) TextRules.currentWord(before) else ""
         val cyrillic = word.any { it in 'а'..'я' || it in 'А'..'Я' || it == 'ё' || it == 'Ё' }
         val dictionary = if (cyrillic) ruDictionary else enDictionary
-        val words = dictionary?.suggest(word).orEmpty().map { TextRules.matchCase(word, it) }
+        val found = dictionary?.suggest(word).orEmpty()
+        val words = found.ifEmpty { dictionary?.corrections(word).orEmpty() }.map { TextRules.matchCase(word, it) }
         suggestionViews.forEachIndexed { i, view -> view.text = words.getOrNull(i) ?: "" }
     }
 

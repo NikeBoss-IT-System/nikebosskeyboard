@@ -16,6 +16,12 @@ object TextRules {
     fun currentWord(before: CharSequence): String =
         before.toString().takeLastWhile { it.isLetter() || it == '\'' || it == '-' }
 
+    /** Не проверяем короткие слова, аббревиатуры и латиницу. */
+    fun shouldSpellCheck(word: String): Boolean =
+        word.length >= 3 &&
+            word.all { it.lowercaseChar() in 'а'..'я' || it.lowercaseChar() == 'ё' || it == '-' } &&
+            word.drop(1).none { it.isUpperCase() }
+
     fun matchCase(typed: String, word: String): String = when {
         typed.length > 1 && typed.all { !it.isLetter() || it.isUpperCase() } -> word.uppercase()
         typed.firstOrNull()?.isUpperCase() == true -> word.replaceFirstChar { it.uppercase() }

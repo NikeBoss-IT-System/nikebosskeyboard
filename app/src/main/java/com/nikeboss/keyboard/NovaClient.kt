@@ -1,0 +1,41 @@
+package com.nikeboss.keyboard
+
+import java.io.IOException
+import java.net.HttpURLConnection
+import java.net.URL
+import org.json.JSONArray
+import org.json.JSONObject
+
+/** Запрос к серверу Nova AI. Вызывать не из главного потока. */
+object NovaClient {
+
+    private const val URL_CHAT = "https://nikeboss-ai.duckdns.org/api/chat"
+
+    fun ask(token: String, prompt: String): String {
+        val body = JSONObject()
+            .put("messages", JSONArray().put(JSONObject().put("role", "user").put("content", prompt)))
+            .put("deep", false)
+            .put("web", false)
+            .toString().toByteArray(Charsets.UTF_8)
+
+        val connection = URL(URL_CHAT).openConnection() as HttpURLConnection
+        try {
+            connection.requestMethod = "POST"
+            connection.connectTimeout = 12000
+            connection.readTimeout = 60000
+            connection.doOutput = true
+            connection.instanceFollowRedirects = false
+            connection.setRequestProperty("Content-Type", "application/json; charset=utf-8")
+            connection.setRequestProperty("Authorization", "Bearer $token")
+            connection.outputStream.use { it.write(body) }
+            val code = connection.responseCode
+            if (code !in 200..299) throw IOException("Ошибка сервера $code")
+            val reply = JSONObject(connection.inputStream.bufferedReader().use { it.readText() })
+                .optString("reply").trim()
+            if (reply.isEmpty()) throw IOException("Пустой ответ")
+            return reply
+        } finally {
+            connection.disconnect()
+        }
+    }
+}
