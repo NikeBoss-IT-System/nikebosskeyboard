@@ -62,6 +62,13 @@ class LogicTest {
         assertEquals(listOf("щас"), UserWords(words.serialize()).suggest("ща"))
     }
 
+    @Test fun keepsBrandSpelling() {
+        val words = UserWords()
+        repeat(2) { words.add("NikeBoss") }
+        val found = UserWords(words.serialize()).suggest("Nike").single()
+        assertEquals("NikeBoss", TextRules.matchCase("Nike", found))
+    }
+
     @Test fun wordAndCase() {
         assertEquals("при", TextRules.currentWord("Ну (при"))
         assertEquals("", TextRules.currentWord("2026"))

@@ -11,8 +11,8 @@ android {
         applicationId "com.nikeboss.keyboard"
         minSdk 24
         targetSdk 34
-        versionCode 7
-        versionName "1.4.1"
+        versionCode 8
+        versionName "1.5.0"
     }
 
     // Настройка подписи для Release (сработает только если в GitHub заданы ключи)

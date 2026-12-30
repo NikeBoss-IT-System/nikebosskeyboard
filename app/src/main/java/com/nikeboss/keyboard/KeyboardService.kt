@@ -37,6 +37,8 @@ class KeyboardService : InputMethodService() {
     private val main = Handler(Looper.getMainLooper())
     private var novaPanel: LinearLayout? = null
     private var userWords = UserWords()
+    private var correction: Pair<String, String>? = null // что набрано и чем заменено
+    private val clips = ArrayList<String>() // только в памяти, на диск не пишется
 
     private var novaRequest = 0 // растёт при отмене и смене поля: старые ответы выбрасываются
 
@@ -80,13 +82,15 @@ class KeyboardService : InputMethodService() {
             orientation = LinearLayout.HORIZONTAL
             setBackgroundColor(Color.parseColor("#1C1C1D"))
         }
-        val nova = barText("Nova", Color.parseColor("#B026FF")) { showNovaActions() }
-        bar.addView(nova, LinearLayout.LayoutParams((56 * resources.displayMetrics.density).toInt(), -1))
+        val nova = barText("⊞", Color.parseColor("#F2F2F7")) { showMenu() }
+        bar.addView(nova, LinearLayout.LayoutParams((44 * resources.displayMetrics.density).toInt(), -1))
         suggestionViews = List(3) {
             TextView(this).apply {
                 gravity = Gravity.CENTER
                 textSize = 17f
                 maxLines = 1
+                ellipsize = android.text.TextUtils.TruncateAt.MIDDLE
+                setPadding(6, 0, 6, 0)
                 setTextColor(Color.parseColor("#E8E8F0"))
                 setOnClickListener { _ -> commitSuggestion(text.toString()) }
                 bar.addView(this, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f))
@@ -105,7 +109,7 @@ class KeyboardService : InputMethodService() {
         root.addView(panel, LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
 
         val emoji = barText("😊", Color.WHITE) { keyboardView?.toggleEmoji() }
-        bar.addView(emoji, LinearLayout.LayoutParams((48 * resources.displayMetrics.density).toInt(), -1))
+        bar.addView(emoji, LinearLayout.LayoutParams((40 * resources.displayMetrics.density).toInt(), -1))
 
         root.addView(bar, LinearLayout.LayoutParams.MATCH_PARENT, (46 * resources.displayMetrics.density).toInt())
         root.addView(view, LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
@@ -117,6 +121,8 @@ class KeyboardService : InputMethodService() {
         autoSpace = false
         lastCharWasSpace = false
         closeNova()
+        correction = null
+        rememberClip()
         loadUserWords() // в настройках слова могли стереть
         keyboardView?.onShow(numericMode())
         updateSuggestions()
@@ -143,6 +149,76 @@ class KeyboardService : InputMethodService() {
         return (if (russian) ruDictionary else enDictionary)?.nextLetters(word).orEmpty()
     }
 
+    /** Автозамена опечатки. Знаки препинания и грамматику не трогаем. */
+    private fun autoCorrect(ic: InputConnection): Pair<String, String>? {
+        if (!isPlainTextField()) return null
+        val before = ic.getTextBeforeCursor(48, 0)?.toString() ?: return null
+        val word = TextRules.currentWord(before)
+        if (word.length < 4 || word.drop(1).any { it.isUpperCase() } || userWords.isKnown(word)) return null
+        // слово с большой буквы в середине фразы скорее всего имя
+        val head = before.dropLast(word.length).trimEnd()
+        if (word[0].isUpperCase() && head.isNotEmpty() && head.last() !in ".!?…") return null
+        val russian = word.lowercase().any { it in 'а'..'я' || it == 'ё' }
+        val known = if (russian) spellChecker?.isKnown(word) else enDictionary?.contains(word)
+        if (known != false) return null
+        val fix = (if (russian) ruDictionary else enDictionary)?.corrections(word)?.firstOrNull() ?: return null
+        val result = TextRules.matchCase(word, fix)
+        ic.beginBatchEdit()
+        ic.deleteSurroundingText(word.length, 0)
+        ic.commitText(result, 1)
+        ic.endBatchEdit()
+        return word to result
+    }
+
+    /** Стирание сразу после автозамены возвращает набранное. */
+    private fun undoCorrection(ic: InputConnection, last: Pair<String, String>): Boolean {
+        val (typed, replaced) = last
+        val before = ic.getTextBeforeCursor(replaced.length, 0)?.toString() ?: return false
+        if (before.dropLast(1) != replaced.takeLast(before.length - 1) || before.isEmpty()) return false
+        val tail = ic.getTextBeforeCursor(replaced.length + 1, 0)?.toString() ?: return false
+        if (!tail.dropLast(1).endsWith(replaced)) return false
+        ic.beginBatchEdit()
+        ic.deleteSurroundingText(replaced.length + 1, 0)
+        ic.commitText(typed + tail.last(), 1)
+        ic.endBatchEdit()
+        repeat(2) { userWords.add(typed) } // больше это слово не исправляем
+        prefs().edit().putStringSet("user_words", userWords.serialize()).apply()
+        return true
+    }
+
+    private fun rememberClip() {
+        val manager = getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+        val clip = manager.primaryClip ?: return
+        if (clip.description.extras?.getBoolean("android.content.extra.IS_SENSITIVE") == true) return
+        val text = clip.getItemAt(0)?.text?.toString()?.takeIf { it.isNotBlank() && it.length <= 4000 } ?: return
+        clips.remove(text)
+        clips.add(0, text)
+        while (clips.size > 5) clips.removeAt(clips.size - 1)
+    }
+
+    private fun showMenu() = showPanel(
+        "Меню",
+        listOf(
+            "Nova AI" to { showNovaActions() },
+            "Буфер" to { showClipboard() },
+            "Смайлы" to { closeNova(); keyboardView?.toggleEmoji(); Unit },
+            "Настройки" to {
+                closeNova()
+                startActivity(android.content.Intent(this, KeyboardSettings::class.java)
+                    .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+            }
+        )
+    )
+
+    private fun showClipboard() {
+        rememberClip()
+        showPanel(if (clips.isEmpty()) "Буфер пуст" else "Нажми, чтобы вставить", emptyList())
+        clips.forEach { clip ->
+            val label = clip.replace('\n', ' ').let { if (it.length > 40) it.take(40) + "…" else it }
+            novaPanel?.addView(barText(label, Color.parseColor("#E8E8F0")) { onTextCommit(clip); closeNova() })
+        }
+    }
+
     private fun prefs() = getSharedPreferences("nikeboss_keyboard", Context.MODE_PRIVATE)
 
     private fun loadUserWords() {
@@ -156,9 +232,6 @@ class KeyboardService : InputMethodService() {
         if (options and EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING != 0) return
         val word = TextRules.currentWord(ic.getTextBeforeCursor(48, 0) ?: "")
         if (word.length < 3) return
-        val russian = word.lowercase().any { it in 'а'..'я' || it == 'ё' }
-        val known = if (russian) spellChecker?.isKnown(word) else enDictionary?.contains(word)
-        if (known != false) return
         userWords.add(word)
         prefs().edit().putStringSet("user_words", userWords.serialize()).apply()
     }
@@ -327,6 +400,14 @@ class KeyboardService : InputMethodService() {
         if (feedback) giveFeedback()
 
         val hadAutoSpace = autoSpace
+        // отмена доступна только следующим нажатием после замены
+        val last = correction
+        correction = null
+        if (code == KeyboardView.KEY_DELETE && last != null && undoCorrection(ic, last)) {
+            lastCharWasSpace = false
+            updateSuggestions()
+            return
+        }
         autoSpace = false
 
         when (code) {
@@ -340,6 +421,7 @@ class KeyboardService : InputMethodService() {
             }
             KeyboardView.KEY_SPACE -> {
                 if (!hadAutoSpace && !lastCharWasSpace) {
+                    correction = autoCorrect(ic)
                     learnWord(ic)
                     markMisspelled(ic)
                 }
@@ -372,6 +454,7 @@ class KeyboardService : InputMethodService() {
                     autoSpace = true
                 } else {
                     if (TextRules.isPunctuation(text[0])) {
+                        correction = autoCorrect(ic)
                         learnWord(ic)
                         markMisspelled(ic)
                     }
@@ -406,7 +489,15 @@ class KeyboardService : InputMethodService() {
         val words = (own + found).ifEmpty {
             if (userWords.isKnown(word)) emptyList() else dictionary?.corrections(word).orEmpty()
         }.distinct().take(3).map { TextRules.matchCase(word, it) }
-        suggestionViews.forEachIndexed { i, view -> view.text = words.getOrNull(i) ?: "" }
+        suggestionViews.forEachIndexed { i, view ->
+            val suggestion = words.getOrNull(i) ?: ""
+            view.text = suggestion
+            view.typeface = if (i == 0) android.graphics.Typeface.DEFAULT_BOLD else android.graphics.Typeface.DEFAULT
+            view.textSize = if (suggestion.length > 11) 14f else 17f
+            // длинному слову достаётся больше места
+            (view.layoutParams as LinearLayout.LayoutParams).weight = maxOf(suggestion.length, 6).toFloat()
+            view.requestLayout()
+        }
     }
 
     private fun commitSuggestion(suggestion: String) {

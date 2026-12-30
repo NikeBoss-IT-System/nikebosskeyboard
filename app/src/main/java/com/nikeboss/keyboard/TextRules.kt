@@ -23,6 +23,7 @@ object TextRules {
             word.drop(1).none { it.isUpperCase() }
 
     fun matchCase(typed: String, word: String): String = when {
+        word.drop(1).any { it.isUpperCase() } -> word
         typed.length > 1 && typed.all { !it.isLetter() || it.isUpperCase() } -> word.uppercase()
         typed.firstOrNull()?.isUpperCase() == true -> word.replaceFirstChar { it.uppercase() }
         else -> word
