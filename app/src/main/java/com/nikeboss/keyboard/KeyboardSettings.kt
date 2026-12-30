@@ -31,7 +31,7 @@ class KeyboardSettings : Activity() {
         }
 
         val urlField = findViewById<EditText>(R.id.edit_nova_url)
-        urlField.setText(prefs.getString("nova_url", "").orEmpty().ifEmpty { NovaClient.DEFAULT_URL })
+        urlField.setText(NovaClient.address(prefs.getString("nova_url", "")))
         findViewById<Button>(R.id.button_save_url).setOnClickListener {
             prefs.edit().putString("nova_url", urlField.text.toString().trim()).apply()
             android.widget.Toast.makeText(this, "Сохранено", android.widget.Toast.LENGTH_SHORT).show()

@@ -242,8 +242,8 @@ class KeyboardService : InputMethodService() {
         val request = ++novaRequest
         showPanel("Nova думает…", emptyList())
         thread {
-            val url = getSharedPreferences("nikeboss_keyboard", Context.MODE_PRIVATE)
-                .getString("nova_url", "").orEmpty().ifEmpty { NovaClient.DEFAULT_URL }
+            val url = NovaClient.address(
+                getSharedPreferences("nikeboss_keyboard", Context.MODE_PRIVATE).getString("nova_url", ""))
             val result = runCatching { NovaClient.ask(url, token, prompt) }
             main.post {
                 if (request != novaRequest) return@post

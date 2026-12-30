@@ -9,7 +9,11 @@ import org.json.JSONObject
 /** Запрос к серверу Nova AI. Вызывать не из главного потока. */
 object NovaClient {
 
-    const val DEFAULT_URL = "https://nikeboss-ai.duckdns.org/api/chat"
+    const val DEFAULT_URL = "https://novaai.nikeboss.site/api/chat"
+
+    /** Старый адрес, сохранённый в настройках, заменяется на новый. */
+    fun address(saved: String?): String =
+        if (saved.isNullOrEmpty() || "nikeboss-ai.duckdns.org" in saved) DEFAULT_URL else saved
 
     fun ask(url: String, token: String, prompt: String): String {
         if (!url.startsWith("https://")) throw IOException("адрес должен начинаться с https://")
