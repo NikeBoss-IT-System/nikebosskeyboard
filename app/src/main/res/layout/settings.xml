@@ -14,6 +14,19 @@
         android:textSize="22sp"
         android:textStyle="bold" />
 
+    <Button
+        android:id="@+id/button_enable"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="16dp"
+        android:text="1. Включить клавиатуру" />
+
+    <Button
+        android:id="@+id/button_choose"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:text="2. Выбрать клавиатуру" />
+
     <Switch
         android:id="@+id/switch_vibration"
         android:layout_width="match_parent"
@@ -41,7 +54,15 @@
         android:id="@+id/seek_height"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:max="100"
-        android:progress="60" />
+        android:max="40"
+        android:progress="15" />
+
+    <TextView
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="24dp"
+        android:text="Частоты слов: FrequencyWords, Hermit Dave, CC BY-SA 4.0"
+        android:textColor="@color/text_main"
+        android:textSize="12sp" />
 
 </LinearLayout>

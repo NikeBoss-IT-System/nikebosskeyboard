@@ -301,8 +301,10 @@ class KeyboardView(context: Context) : View(context) {
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         val width = MeasureSpec.getSize(widthMeasureSpec)
-        val heightPercent = prefs().getInt("height", 60) / 100f
-        val keysHeight = (width * heightPercent).toInt()
+        val heightPercent = prefs().getInt("height", 60).coerceIn(45, 85) / 100f
+        // в альбомной ориентации не даём клавиатуре закрыть весь экран
+        val maxHeight = (resources.displayMetrics.heightPixels * 0.45f).toInt()
+        val keysHeight = minOf((width * heightPercent).toInt(), maxHeight)
         setMeasuredDimension(width, keysHeight + barH.toInt())
     }
 
@@ -689,6 +691,10 @@ class KeyboardView(context: Context) : View(context) {
         when (action) {
             MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN -> {
                 val i = event.actionIndex
+                // быстрый набор двумя пальцами: сначала печатаем уже нажатую букву
+                for (heldId in active.filterValues { it.kind == Kind.CHAR }.keys.toList()) {
+                    active.remove(heldId)?.let { onKeyUp(it, heldId) }
+                }
                 val key = keyAt(event.getX(i), event.getY(i))
                 if (key != null) {
                     val id = event.getPointerId(i)
@@ -780,19 +786,23 @@ class KeyboardView(context: Context) : View(context) {
 
         val upper = !symbols && shift != ShiftState.OFF
         val text = if (upper) k.label.uppercase() else k.label
-        service?.onKeyPress(text.codePointAt(0), commaSpace = !symbols && text == ",")
+        service?.onKeyPress(text.codePointAt(0))
     }
 
     // Один тап: Shift на одну букву. Двойной тап: Caps Lock. Ещё тап: выключить.
     private fun toggleShift() {
         val now = SystemClock.uptimeMillis()
+        val doubleTap = now - lastShiftTap < 350
+        lastShiftTap = now
         shift = when {
-            shift == ShiftState.LOCK -> ShiftState.OFF
-            shift == ShiftState.ONCE && now - lastShiftTap < 350 -> ShiftState.LOCK
+            shift == ShiftState.LOCK -> {
+                lastShiftTap = 0L
+                ShiftState.OFF
+            }
+            doubleTap -> ShiftState.LOCK
             shift == ShiftState.ONCE -> ShiftState.OFF
             else -> ShiftState.ONCE
         }
-        lastShiftTap = now
     }
 
     private fun startRepeat() {

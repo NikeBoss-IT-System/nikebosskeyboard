@@ -11,19 +11,21 @@ import android.view.KeyEvent
 import android.view.View
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputConnection
+import android.graphics.Color
+import android.view.Gravity
 import android.widget.LinearLayout
-import androidx.recyclerview.widget.LinearLayoutManager
-import androidx.recyclerview.widget.RecyclerView
+import android.widget.TextView
+import kotlin.concurrent.thread
 
 class KeyboardService : InputMethodService() {
 
     private var keyboardView: KeyboardView? = null
-    private var autoSpaceAfterComma = false
+    private var autoSpace = false // пробел поставлен после выбора подсказки
     private var lastCharWasSpace = false
 
-    private lateinit var dictionaryHelper: DictionaryHelper
-    private lateinit var suggestionAdapter: SuggestionAdapter
-    private var suggestionRecyclerView: RecyclerView? = null
+    @Volatile private var ruDictionary: Dictionary? = null
+    @Volatile private var enDictionary: Dictionary? = null
+    private var suggestionViews: List<TextView> = emptyList()
 
     private val vibrator: Vibrator by lazy {
         getSystemService(Context.VIBRATOR_SERVICE) as Vibrator
@@ -34,8 +36,19 @@ class KeyboardService : InputMethodService() {
 
     override fun onCreate() {
         super.onCreate()
-        dictionaryHelper = DictionaryHelper(this)
-        dictionaryHelper.loadDictionary()
+        thread {
+            ruDictionary = loadDictionary("dict_ru.txt")
+            enDictionary = loadDictionary("dict_en.txt")
+        }
+    }
+
+    private fun loadDictionary(name: String): Dictionary? = try {
+        Dictionary(assets.open(name).bufferedReader().useLines { lines ->
+            lines.filter { it.isNotBlank() }.toList()
+        })
+    } catch (e: java.io.IOException) {
+        android.util.Log.e("NikeBossKeyboard", "Не загрузился $name", e)
+        null
     }
 
     override fun onCreateInputView(): View {
@@ -43,44 +56,60 @@ class KeyboardService : InputMethodService() {
             orientation = LinearLayout.VERTICAL
         }
 
-        // Полоска подсказок
-        val recycler = RecyclerView(this).apply {
-            layoutManager = LinearLayoutManager(
-                this@KeyboardService,
-                LinearLayoutManager.HORIZONTAL,
-                false
-            )
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            )
+        // Полоска подсказок: высота постоянная, чтобы клавиши не прыгали
+        val bar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setBackgroundColor(Color.parseColor("#0A0A12"))
         }
-        
-        suggestionAdapter = SuggestionAdapter { word ->
-            commitSuggestion(word)
+        suggestionViews = List(3) {
+            TextView(this).apply {
+                gravity = Gravity.CENTER
+                textSize = 17f
+                maxLines = 1
+                setTextColor(Color.parseColor("#E8E8F0"))
+                setOnClickListener { _ -> commitSuggestion(text.toString()) }
+                bar.addView(this, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f))
+            }
         }
-        recycler.adapter = suggestionAdapter
-        suggestionRecyclerView = recycler
 
-        // Твоя клавиатура
         val view = KeyboardView(this)
         keyboardView = view
-        view.layoutParams = LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT,
-            0,
-            1f
-        )
 
-        root.addView(recycler)
-        root.addView(view)
+        root.addView(bar, LinearLayout.LayoutParams.MATCH_PARENT, (40 * resources.displayMetrics.density).toInt())
+        root.addView(view, LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
         return root
     }
 
     override fun onStartInputView(info: EditorInfo?, restarting: Boolean) {
         super.onStartInputView(info, restarting)
-        autoSpaceAfterComma = false
+        autoSpace = false
         lastCharWasSpace = false
         keyboardView?.onShow()
+        updateSuggestions()
+    }
+
+    override fun onUpdateSelection(
+        oldSelStart: Int, oldSelEnd: Int, newSelStart: Int, newSelEnd: Int,
+        candidatesStart: Int, candidatesEnd: Int
+    ) {
+        super.onUpdateSelection(oldSelStart, oldSelEnd, newSelStart, newSelEnd, candidatesStart, candidatesEnd)
+        updateSuggestions()
+    }
+
+    /** Пароли, почта, адреса и числа: без подсказок и автозамены пробелов. */
+    private fun isPlainTextField(): Boolean {
+        val type = currentInputEditorInfo?.inputType ?: return false
+        if ((type and InputType.TYPE_MASK_CLASS) != InputType.TYPE_CLASS_TEXT) return false
+        return when (type and InputType.TYPE_MASK_VARIATION) {
+            InputType.TYPE_TEXT_VARIATION_PASSWORD,
+            InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD,
+            InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD,
+            InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS,
+            InputType.TYPE_TEXT_VARIATION_WEB_EMAIL_ADDRESS,
+            InputType.TYPE_TEXT_VARIATION_URI,
+            InputType.TYPE_TEXT_VARIATION_FILTER -> false
+            else -> true
+        }
     }
 
     fun needsCapital(): Boolean {
@@ -108,12 +137,12 @@ class KeyboardService : InputMethodService() {
         return trimmed.last() in ".!?…\n"
     }
 
-    fun onKeyPress(code: Int, feedback: Boolean = true, commaSpace: Boolean = false) {
+    fun onKeyPress(code: Int, feedback: Boolean = true) {
         val ic = currentInputConnection ?: return
         if (feedback) giveFeedback()
 
-        val hadAutoSpace = autoSpaceAfterComma
-        autoSpaceAfterComma = false
+        val hadAutoSpace = autoSpace
+        autoSpace = false
 
         when (code) {
             KeyboardView.KEY_DELETE -> {
@@ -125,30 +154,40 @@ class KeyboardService : InputMethodService() {
                 sendEnter(ic)
             }
             KeyboardView.KEY_SPACE -> {
-                if (!hadAutoSpace) {
-                    if (lastCharWasSpace) {
-                        ic.deleteSurroundingText(1, 0)
-                        ic.commitText(". ", 1)
-                        lastCharWasSpace = false
-                    } else {
-                        ic.commitText(" ", 1)
-                        lastCharWasSpace = true
-                    }
+                if (hadAutoSpace) {
+                    lastCharWasSpace = true
+                } else if (lastCharWasSpace && isPlainTextField() &&
+                    TextRules.isDoubleSpacePeriod(ic.getTextBeforeCursor(2, 0) ?: "")
+                ) {
+                    ic.beginBatchEdit()
+                    ic.deleteSurroundingText(1, 0)
+                    ic.commitText(". ", 1)
+                    ic.endBatchEdit()
+                    lastCharWasSpace = false
+                } else {
+                    ic.commitText(" ", 1)
+                    lastCharWasSpace = true
                 }
             }
             else -> if (code > 0) {
                 lastCharWasSpace = false
-                val char = Character.toChars(code)[0]
-                if (Character.isLetter(char) || char == '\'') {
-                    ic.commitText(char.toString(), 1)
+                val text = String(Character.toChars(code))
+                if (hadAutoSpace && TextRules.isPunctuation(text[0]) &&
+                    ic.getTextBeforeCursor(1, 0)?.toString() == " "
+                ) {
+                    // "слово " + "," превращается в "слово, "
+                    ic.beginBatchEdit()
+                    ic.deleteSurroundingText(1, 0)
+                    ic.commitText("$text ", 1)
+                    ic.endBatchEdit()
+                    autoSpace = true
                 } else {
-                    ic.commitText("$char ", 1)
-                    lastCharWasSpace = true
+                    ic.commitText(text, 1)
                 }
             }
         }
 
-        updateSuggestionsFromCursor()
+        updateSuggestions()
         keyboardView?.syncShift(needsCapital())
         if (code == KeyboardView.KEY_ENTER) {
             keyboardView?.postDelayed({ keyboardView?.syncShift(needsCapital()) }, 120)
@@ -158,41 +197,33 @@ class KeyboardService : InputMethodService() {
     fun onTextCommit(text: String, feedback: Boolean = true) {
         val ic = currentInputConnection ?: return
         if (feedback) giveFeedback()
-        autoSpaceAfterComma = false
+        autoSpace = false
         lastCharWasSpace = false
         ic.commitText(text, 1)
-        updateSuggestionsFromCursor()
+        updateSuggestions()
     }
 
-    private fun updateSuggestionsFromCursor() {
+    private fun updateSuggestions() {
+        val before = currentInputConnection?.getTextBeforeCursor(48, 0) ?: ""
+        val word = if (isPlainTextField()) TextRules.currentWord(before) else ""
+        val cyrillic = word.any { it in 'а'..'я' || it in 'А'..'Я' || it == 'ё' || it == 'Ё' }
+        val dictionary = if (cyrillic) ruDictionary else enDictionary
+        val words = dictionary?.suggest(word).orEmpty().map { TextRules.matchCase(word, it) }
+        suggestionViews.forEachIndexed { i, view -> view.text = words.getOrNull(i) ?: "" }
+    }
+
+    private fun commitSuggestion(suggestion: String) {
         val ic = currentInputConnection ?: return
-        val before = ic.getTextBeforeCursor(30, 0)?.toString() ?: ""
-        val word = before.split(' ', '\n', '\t', '.', ',', '!', '?', '…')
-            .lastOrNull()?.lowercase() ?: ""
-        updateSuggestions(word)
-    }
-
-    fun updateSuggestions(text: String) {
-        if (text.isBlank()) {
-            suggestionAdapter.updateList(emptyList())
-            suggestionRecyclerView?.visibility = View.GONE
-            return
-        }
-        val words = dictionaryHelper.getSuggestions(text)
-        suggestionAdapter.updateList(words)
-        suggestionRecyclerView?.visibility = if (words.isEmpty()) View.GONE else View.VISIBLE
-    }
-
-    private fun commitSuggestion(word: String) {
-        val ic = currentInputConnection ?: return
-        val before = ic.getTextBeforeCursor(30, 0)?.toString() ?: ""
-        val prefixLen = before.split(' ', '\n', '\t', '.', ',', '!', '?', '…')
-            .lastOrNull()?.length ?: 0
-        if (prefixLen > 0) {
-            ic.deleteSurroundingTextInCodePoints(prefixLen, 0)
-        }
-        ic.commitText(word, 1)
-        suggestionAdapter.updateList(emptyList())
+        if (suggestion.isEmpty()) return
+        giveFeedback()
+        val typed = TextRules.currentWord(ic.getTextBeforeCursor(48, 0) ?: "")
+        ic.beginBatchEdit()
+        ic.deleteSurroundingText(typed.length, 0)
+        ic.commitText("$suggestion ", 1)
+        ic.endBatchEdit()
+        autoSpace = true
+        lastCharWasSpace = false
+        updateSuggestions()
         keyboardView?.syncShift(needsCapital())
     }
 
