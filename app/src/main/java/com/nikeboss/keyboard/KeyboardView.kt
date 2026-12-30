@@ -411,13 +411,7 @@ class KeyboardView(context: Context) : View(context) {
             else -> 0.4f
         }
         val centerY = k.rect.centerY() - (textPaint.descent() + textPaint.ascent()) / 2
-        if (k.kind == Kind.ENTER) {
-            textPaint.textSize = k.rect.height() * 0.55f
-            val enterY = k.rect.centerY() - (textPaint.descent() + textPaint.ascent()) / 2
-            canvas.drawText(label, k.rect.centerX(), enterY, textPaint)
-        } else {
-            canvas.drawText(label, k.rect.centerX(), centerY, textPaint)
-        }
+        canvas.drawText(label, k.rect.centerX(), centerY, textPaint)
 
         hintFor(k)?.let { hint ->
             textPaint.color = COLOR_HINT
