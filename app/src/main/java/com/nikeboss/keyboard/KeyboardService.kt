@@ -489,13 +489,15 @@ class KeyboardService : InputMethodService() {
         val words = (own + found).ifEmpty {
             if (userWords.isKnown(word)) emptyList() else dictionary?.corrections(word).orEmpty()
         }.distinct().take(3).map { TextRules.matchCase(word, it) }
+            .let { list -> if (list.sumOf { it.length } > 26) list.take(2) else list }
         suggestionViews.forEachIndexed { i, view ->
             val suggestion = words.getOrNull(i) ?: ""
             view.text = suggestion
             view.typeface = if (i == 0) android.graphics.Typeface.DEFAULT_BOLD else android.graphics.Typeface.DEFAULT
-            view.textSize = if (suggestion.length > 11) 14f else 17f
-            // длинному слову достаётся больше места
-            (view.layoutParams as LinearLayout.LayoutParams).weight = maxOf(suggestion.length, 6).toFloat()
+            view.textSize = if (suggestion.length > 9) 15f else 17f
+            // пустые ячейки не занимают место, длинное слово получает больше
+            view.visibility = if (suggestion.isEmpty()) View.GONE else View.VISIBLE
+            (view.layoutParams as LinearLayout.LayoutParams).weight = (suggestion.length + 2).toFloat()
             view.requestLayout()
         }
     }
