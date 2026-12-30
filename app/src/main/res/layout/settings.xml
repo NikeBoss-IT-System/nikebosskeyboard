@@ -62,6 +62,22 @@
         android:progress="15" />
 
     <EditText
+        android:id="@+id/edit_nova_url"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="24dp"
+        android:hint="Адрес Nova AI"
+        android:inputType="textUri"
+        android:textColor="@color/text_main"
+        android:textColorHint="@color/text_main" />
+
+    <Button
+        android:id="@+id/button_save_url"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:text="Сохранить адрес" />
+
+    <EditText
         android:id="@+id/edit_nova_token"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"

@@ -75,7 +75,7 @@ class KeyboardService : InputMethodService() {
         // Полоска подсказок: высота постоянная, чтобы клавиши не прыгали
         val bar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            setBackgroundColor(Color.parseColor("#0A0A12"))
+            setBackgroundColor(Color.parseColor("#1C1C1D"))
         }
         val nova = barText("Nova", Color.parseColor("#B026FF")) { showNovaActions() }
         bar.addView(nova, LinearLayout.LayoutParams((56 * resources.displayMetrics.density).toInt(), -1))
@@ -101,7 +101,10 @@ class KeyboardService : InputMethodService() {
         novaPanel = panel
         root.addView(panel, LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
 
-        root.addView(bar, LinearLayout.LayoutParams.MATCH_PARENT, (40 * resources.displayMetrics.density).toInt())
+        val emoji = barText("😊", Color.WHITE) { keyboardView?.toggleEmoji() }
+        bar.addView(emoji, LinearLayout.LayoutParams((48 * resources.displayMetrics.density).toInt(), -1))
+
+        root.addView(bar, LinearLayout.LayoutParams.MATCH_PARENT, (46 * resources.displayMetrics.density).toInt())
         root.addView(view, LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
         return root
     }
@@ -215,13 +218,18 @@ class KeyboardService : InputMethodService() {
         val request = ++novaRequest
         showPanel("Nova думает…", emptyList())
         thread {
-            val result = runCatching { NovaClient.ask(token, prompt) }
+            val url = getSharedPreferences("nikeboss_keyboard", Context.MODE_PRIVATE)
+                .getString("nova_url", "").orEmpty().ifEmpty { NovaClient.DEFAULT_URL }
+            val result = runCatching { NovaClient.ask(url, token, prompt) }
             main.post {
                 if (request != novaRequest) return@post
                 result.onSuccess { reply ->
                     showPanel(reply, listOf("Вставить" to { insertNova(reply, source, wasSelection) }))
                 }.onFailure {
-                    showPanel("Не получилось: ${it.message}", emptyList())
+                    val reason = if (it is java.net.UnknownHostException) {
+                        "адрес сервера не найден. Проверь его в настройках клавиатуры"
+                    } else it.message
+                    showPanel("Не получилось: $reason", emptyList())
                 }
             }
         }

@@ -30,6 +30,13 @@ class KeyboardSettings : Activity() {
             android.widget.Toast.makeText(this, "Сохранено", android.widget.Toast.LENGTH_SHORT).show()
         }
 
+        val urlField = findViewById<EditText>(R.id.edit_nova_url)
+        urlField.setText(prefs.getString("nova_url", "").orEmpty().ifEmpty { NovaClient.DEFAULT_URL })
+        findViewById<Button>(R.id.button_save_url).setOnClickListener {
+            prefs.edit().putString("nova_url", urlField.text.toString().trim()).apply()
+            android.widget.Toast.makeText(this, "Сохранено", android.widget.Toast.LENGTH_SHORT).show()
+        }
+
         vibSwitch.isChecked = prefs.getBoolean("vibration", true)
         soundSwitch.isChecked = prefs.getBoolean("sound", true)
         heightSeek.progress = prefs.getInt("height", 60).coerceIn(45, 85) - 45

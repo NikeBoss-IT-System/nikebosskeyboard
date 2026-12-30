@@ -30,18 +30,19 @@ class KeyboardView(context: Context) : View(context) {
         private const val EMOJI_COLS = 8
         private const val EMOJI_RECENT_MAX = 32
 
-        // Палитра NikeBoss
-        private val COLOR_BG = Color.parseColor("#0A0A12")
-        private val COLOR_KEY = Color.parseColor("#1A1A2E")
-        private val COLOR_SPECIAL = Color.parseColor("#24243F")
-        private val COLOR_PRESSED = Color.parseColor("#34345A")
-        private val COLOR_TEXT = Color.parseColor("#E8E8F0")
+        private val COLOR_BG = Color.parseColor("#1C1C1D")
+        private val COLOR_KEY = Color.parseColor("#2C2C2E")
+        private val COLOR_SPECIAL = Color.parseColor("#48484A")
+        private val COLOR_PRESSED = Color.parseColor("#636366")
+        private val COLOR_TEXT = Color.parseColor("#F2F2F7")
+        private val COLOR_HINT = Color.parseColor("#AEAEB2")
+        private val COLOR_ENTER = Color.parseColor("#D6D6D6")
         private val COLOR_PURPLE = Color.parseColor("#B026FF")
         private val COLOR_BLUE = Color.parseColor("#00D4FF")
         private val COLOR_RED = Color.parseColor("#FF2E4C")
     }
 
-    private enum class Kind { CHAR, SHIFT, DELETE, ENTER, SPACE, LANG, SYMBOLS, LETTERS, SPACER }
+    private enum class Kind { CHAR, SHIFT, DELETE, ENTER, SPACE, LANG, SYMBOLS, LETTERS, MORE, NUMPAD, SPACER }
 
     enum class Numeric { NONE, NUMBER, PHONE }
 
@@ -63,25 +64,37 @@ class KeyboardView(context: Context) : View(context) {
         listOf("a", "s", "d", "f", "g", "h", "j", "k", "l"),
         listOf("z", "x", "c", "v", "b", "n", "m")
     )
-    private val symRows = listOf(
-        listOf("1", "2", "3", "4", "5", "6", "7", "8", "9", "0"),
-        listOf("@", "#", "₽", "%", "&", "-", "+", "(", ")", "/"),
-        listOf("*", "\"", "'", ":", ";", "!", "?", "_")
+    private val symPages = listOf(
+        listOf(
+            "1 2 3 4 5 6 7 8 9 0",
+            "& # ₽ % _ - + ( ) /",
+            "@ * \" ' : ; ! ?"
+        ),
+        listOf(
+            "1 2 3 4 5 6 7 8 9 0",
+            "× ÷ ^ √ ∆ - + < > =",
+            "α ° • | { } [ ]"
+        )
     )
 
-    // Дополнительные символы по долгому нажатию (цифры верхнего ряда добавляются отдельно)
+    private fun alts(s: String) = s.split(" ")
+
+    // Дополнительные символы по долгому нажатию (первый из них виден на клавише символов)
     private val extraAlts = mapOf(
-        "." to listOf("!", "?", ":", ";", "…", "-"),
-        "," to listOf(";", ":"),
-        "a" to listOf("à", "á", "â", "ä", "ã", "å"),
-        "e" to listOf("è", "é", "ê", "ë"),
-        "i" to listOf("ì", "í", "î", "ï"),
-        "o" to listOf("ò", "ó", "ô", "ö", "õ"),
-        "u" to listOf("ù", "ú", "û", "ü"),
-        "c" to listOf("ç"),
-        "n" to listOf("ñ"),
-        "е" to listOf("ё"),
-        "ь" to listOf("ъ"),
+        "." to alts("! ? : ; … -"), "," to alts("; :"),
+        "a" to alts("à á â ä ã å"), "e" to alts("è é ê ë"), "i" to alts("ì í î ï"),
+        "o" to alts("ò ó ô ö õ"), "u" to alts("ù ú û ü"), "c" to alts("ç"), "n" to alts("ñ"),
+        "е" to alts("ё"), "ь" to alts("ъ"),
+        "1" to alts("¹ ½ ⅓ ¼"), "2" to alts("² ⅔"), "3" to alts("³ ¾"), "4" to alts("⁴"),
+        "5" to alts("⁵ ⅝"), "6" to alts("⁶"), "7" to alts("⁷ ⅞"), "8" to alts("⁸"), "9" to alts("⁹"), "0" to alts("⁰ ∅"),
+        "&" to alts("§"), "#" to alts("№"), "₽" to alts("$ € £ ¥ ₸"), "%" to alts("‰"), "_" to alts("-"),
+        "-" to alts("— –"), "+" to alts("±"), "(" to alts("< [ {"), ")" to alts("> ] }"), "/" to alts("\\"),
+        "@" to alts("~"), "*" to alts("… ★"), "\"" to alts("“ ” « » „"), "'" to alts("‘ ’ `"),
+        ":" to alts("{"), ";" to alts("}"), "!" to alts("¡"), "?" to alts("¿"),
+        "×" to alts("✕ ·"), "÷" to alts("⁄"), "^" to alts("↑ ↓ ← →"), "√" to alts("∛ ∞"), "∆" to alts("∑ ∏ ∫"),
+        "<" to alts("≤ «"), ">" to alts("≥ »"), "=" to alts("≠ ≈"),
+        "α" to alts("π β γ μ Ω"), "°" to alts("∅ ℃ ℉"), "•" to alts("© ® ™ ●"),
+        "|" to alts("¦"), "{" to alts("⟨"), "}" to alts("⟩"), "[" to alts("「"), "]" to alts("」")
     )
 
     // ───────────────────────── смайлы ─────────────────────────
@@ -104,6 +117,9 @@ class KeyboardView(context: Context) : View(context) {
 
     private var isRussian = true
     private var symbols = false
+    private var symbolsPage = 0
+    private var spaceDownX = 0f
+    private var spaceSwiped = false
     private var shift = ShiftState.OFF
     private var lastShiftTap = 0L
 
@@ -113,7 +129,7 @@ class KeyboardView(context: Context) : View(context) {
     private val dp = resources.displayMetrics.density
     private val pad = 5f * dp
     private val radius = 8f * dp
-    private val barH = 36f * dp   // верхняя панель с кнопкой смайлов
+    private val barH = 0f         // верхняя панель теперь общая и живёт в сервисе
     private val slop = 8f * dp    // порог, после которого касание считается прокруткой
 
     private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -127,7 +143,6 @@ class KeyboardView(context: Context) : View(context) {
     private val tmpRect = RectF()
 
     // Верхняя панель и панель смайлов
-    private val emojiBtn = RectF()
     private val emojiGrid = RectF()
     private val abcRect = RectF()
     private val delRect = RectF()
@@ -135,7 +150,6 @@ class KeyboardView(context: Context) : View(context) {
     private var tabsLeft = 0f
     private var tabW = 1f
 
-    private var barPressed = false
     private var emojiMode = false
     private var emojiCat = 0
     private var emojiScroll = 0f
@@ -191,18 +205,21 @@ class KeyboardView(context: Context) : View(context) {
             result.add(chars(if (phone) "1 2 3 +" else "1 2 3 -") + Key(Kind.DELETE, "⌫"))
             result.add(chars(if (phone) "4 5 6 -" else "4 5 6 +") + Key(Kind.SPACE))
             result.add(chars(if (phone) "7 8 9 ( )" else "7 8 9 / :"))
-            result.add(chars(if (phone) "* 0 #" else ", 0 .") + Key(Kind.LETTERS, "ABC") + Key(Kind.ENTER, "➤"))
+            result.add(chars(if (phone) "* 0 #" else ", 0 .") + Key(Kind.LETTERS, "ABC") + Key(Kind.ENTER, "↵"))
         } else if (symbols) {
-            result.add(charKeys(symRows[0]))
-            result.add(charKeys(symRows[1]))
-            result.add(listOf(spacer(1.4f)) + charKeys(symRows[2]) + Key(Kind.DELETE, "⌫", 1.4f))
+            val page = symPages[symbolsPage]
+            result.add(charKeys(page[0].split(" ")))
+            result.add(charKeys(page[1].split(" ")))
+            val more = Key(Kind.MORE, if (symbolsPage == 0) "=\\<" else "#1?")
+            result.add(listOf(more) + charKeys(page[2].split(" ")) + Key(Kind.DELETE, "⌫"))
             result.add(
                 listOf(
                     Key(Kind.LETTERS, "ABC", 1.4f),
+                    Key(Kind.NUMPAD, "1234", 1.2f),
                     Key(Kind.CHAR, ","),
-                    Key(Kind.SPACE, "", 4.4f),
+                    Key(Kind.SPACE, "", 4.2f),
                     Key(Kind.CHAR, "."),
-                    Key(Kind.ENTER, "➤", 1.6f)
+                    Key(Kind.ENTER, "↵", 1.6f)
                 )
             )
         } else {
@@ -212,12 +229,12 @@ class KeyboardView(context: Context) : View(context) {
             result.add(listOf(Key(Kind.SHIFT, "⇧", 1.4f)) + charKeys(letters[2]) + Key(Kind.DELETE, "⌫", 1.4f))
             result.add(
                 listOf(
-                    Key(Kind.SYMBOLS, "123", 1.4f),
+                    Key(Kind.SYMBOLS, "#1?", 1.4f),
                     Key(Kind.LANG, "", 1.2f),
                     Key(Kind.CHAR, ","),
                     Key(Kind.SPACE, "", 4.2f),
                     Key(Kind.CHAR, "."),
-                    Key(Kind.ENTER, "➤", 1.6f)
+                    Key(Kind.ENTER, "↵", 1.6f)
                 )
             )
         }
@@ -243,12 +260,6 @@ class KeyboardView(context: Context) : View(context) {
         }
     }
 
-    private fun layoutBar() {
-        val bh = barH - 2 * pad
-        val bw = bh * 1.6f
-        emojiBtn.set(width.toFloat() - pad - bw, pad, width.toFloat() - pad, pad + bh)
-    }
-
     private fun layoutEmoji() {
         if (width == 0 || height == 0) return
         val w = width.toFloat()
@@ -272,7 +283,6 @@ class KeyboardView(context: Context) : View(context) {
 
     private fun layoutAll() {
         layoutKeys()
-        layoutBar()
         layoutEmoji()
     }
 
@@ -289,7 +299,6 @@ class KeyboardView(context: Context) : View(context) {
         shift = ShiftState.OFF
         emojiMode = false
         emojiTouch = 0
-        barPressed = false
         active.clear()
         stopRepeat()
         cancelKeyLongPress()
@@ -327,7 +336,6 @@ class KeyboardView(context: Context) : View(context) {
 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
-        drawBar(canvas)
         if (emojiMode) {
             drawEmojiPanel(canvas)
             return
@@ -351,23 +359,6 @@ class KeyboardView(context: Context) : View(context) {
         canvas.drawText(label, r.centerX(), cy, textPaint)
     }
 
-    private fun drawBar(canvas: Canvas) {
-        // название слева
-        textPaint.color = COLOR_PURPLE
-        textPaint.textSize = barH * 0.36f
-        val cy = barH / 2 - (textPaint.descent() + textPaint.ascent()) / 2
-        val tw = textPaint.measureText("NikeBoss")
-        canvas.drawText("NikeBoss", pad * 3 + tw / 2, cy, textPaint)
-
-        // кнопка смайлов справа (в режиме смайлов превращается в ABC)
-        val fill = when {
-            barPressed -> COLOR_PRESSED
-            emojiMode -> COLOR_PURPLE
-            else -> COLOR_SPECIAL
-        }
-        drawBtn(canvas, emojiBtn, if (emojiMode) "ABC" else "😊", fill, if (emojiMode) 0.42f else 0.62f)
-    }
-
     private fun drawKey(canvas: Canvas, k: Key, pressed: Boolean) {
         val special = k.kind != Kind.CHAR && k.kind != Kind.SPACE
         var fill = if (special) COLOR_SPECIAL else COLOR_KEY
@@ -376,7 +367,7 @@ class KeyboardView(context: Context) : View(context) {
 
         when (k.kind) {
             Kind.ENTER -> {
-                fill = COLOR_BLUE
+                fill = COLOR_ENTER
                 textColor = COLOR_BG
             }
             Kind.SHIFT -> {
@@ -389,7 +380,7 @@ class KeyboardView(context: Context) : View(context) {
                     ShiftState.OFF -> {}
                 }
             }
-            Kind.SPACE -> textColor = COLOR_PURPLE
+            Kind.SPACE -> textColor = COLOR_HINT
             else -> {}
         }
 
@@ -407,8 +398,8 @@ class KeyboardView(context: Context) : View(context) {
 
         val label = when (k.kind) {
             Kind.CHAR -> if (!symbols && shift != ShiftState.OFF) k.label.uppercase() else k.label
-            Kind.LANG -> if (isRussian) "RU" else "EN"
-            Kind.SPACE -> if (numeric != Numeric.NONE) "␣" else "NikeBoss"
+            Kind.LANG -> "🌐"
+            Kind.SPACE -> if (numeric != Numeric.NONE) "␣" else if (isRussian) "‹  Русский  ›" else "‹  English  ›"
             else -> k.label
         }
         if (label.isEmpty()) return
@@ -417,6 +408,19 @@ class KeyboardView(context: Context) : View(context) {
         textPaint.textSize = k.rect.height() * (if (label.length > 1) 0.3f else 0.4f)
         val centerY = k.rect.centerY() - (textPaint.descent() + textPaint.ascent()) / 2
         canvas.drawText(label, k.rect.centerX(), centerY, textPaint)
+
+        hintFor(k)?.let { hint ->
+            textPaint.color = COLOR_HINT
+            textPaint.textSize = k.rect.height() * 0.22f
+            canvas.drawText(hint, k.rect.right - 7f * dp, k.rect.top - textPaint.ascent() + 2f * dp, textPaint)
+        }
+    }
+
+    private fun hintFor(k: Key): String? {
+        if (k.kind != Kind.CHAR || numeric != Numeric.NONE) return null
+        if (symbols) return if (k.label[0].isDigit() || k.label == "," || k.label == ".") null else extraAlts[k.label]?.firstOrNull()
+        val idx = (if (isRussian) ruRows else enRows)[0].indexOf(k.label)
+        return if (idx in 0..9) ((idx + 1) % 10).toString() else null
     }
 
     private fun drawPopup(canvas: Canvas) {
@@ -511,7 +515,7 @@ class KeyboardView(context: Context) : View(context) {
         return maxOf(0f, rowsN * cell - emojiGrid.height())
     }
 
-    private fun toggleEmoji() {
+    fun toggleEmoji() {
         emojiMode = !emojiMode
         active.clear()
         stopRepeat()
@@ -597,13 +601,13 @@ class KeyboardView(context: Context) : View(context) {
     // ───────────────────────── долгое нажатие ─────────────────────────
 
     private fun alternativesFor(k: Key): List<String> {
-        if (k.kind != Kind.CHAR || symbols || numeric != Numeric.NONE) return emptyList()
+        if (k.kind != Kind.CHAR || numeric != Numeric.NONE) return emptyList()
         val result = ArrayList<String>()
         val letters = if (isRussian) ruRows else enRows
-        val idx = letters[0].indexOf(k.label)
+        val idx = if (symbols) -1 else letters[0].indexOf(k.label)
         if (idx in 0..9) result.add(((idx + 1) % 10).toString()) // цифры верхнего ряда
         extraAlts[k.label]?.let { result.addAll(it) }
-        return if (shift != ShiftState.OFF) result.map { it.uppercase() } else result
+        return if (!symbols && shift != ShiftState.OFF) result.map { it.uppercase() } else result
     }
 
     private fun showPopup() {
@@ -693,30 +697,13 @@ class KeyboardView(context: Context) : View(context) {
     override fun onTouchEvent(event: MotionEvent): Boolean {
         val action = event.actionMasked
 
-        // верхняя панель: кнопка смайлов (работает в обоих режимах)
-        if (action == MotionEvent.ACTION_DOWN && event.y < barH) {
-            barPressed = event.x >= emojiBtn.left - 2 * pad
-            invalidate()
-            return true
-        }
-        if (barPressed) {
-            if (action == MotionEvent.ACTION_UP) {
-                barPressed = false
-                toggleEmoji()
-            } else if (action == MotionEvent.ACTION_CANCEL) {
-                barPressed = false
-                invalidate()
-            }
-            return true
-        }
-
         if (emojiMode) return onEmojiTouch(event)
 
         when (action) {
             MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN -> {
                 val i = event.actionIndex
                 // быстрый набор двумя пальцами: сначала печатаем уже нажатую букву
-                for (heldId in active.filterValues { it.kind == Kind.CHAR }.keys.toList()) {
+                for (heldId in active.filterValues { it.kind == Kind.CHAR || it.kind == Kind.SPACE }.keys.toList()) {
                     active.remove(heldId)?.let { onKeyUp(it, heldId) }
                 }
                 val key = smartKeyAt(event.getX(i), event.getY(i))
@@ -728,6 +715,11 @@ class KeyboardView(context: Context) : View(context) {
                 invalidate()
             }
             MotionEvent.ACTION_MOVE -> {
+                for (i in 0 until event.pointerCount) {
+                    if (active[event.getPointerId(i)]?.kind == Kind.SPACE &&
+                        abs(event.getX(i) - spaceDownX) > 48f * dp
+                    ) spaceSwiped = true
+                }
                 if (popupKey != null) {
                     for (i in 0 until event.pointerCount) {
                         if (event.getPointerId(i) == popupPointer) {
@@ -766,19 +758,28 @@ class KeyboardView(context: Context) : View(context) {
                     handler.postDelayed(longPressRunnable, LONG_PRESS_MS)
                 }
             }
-            Kind.SPACE -> service?.onKeyPress(KEY_SPACE)
+            Kind.SPACE -> {
+                spaceDownX = x
+                spaceSwiped = false
+            }
             Kind.ENTER -> service?.onKeyPress(KEY_ENTER)
             Kind.DELETE -> {
                 service?.onKeyPress(KEY_DELETE)
                 startRepeat()
             }
             Kind.SHIFT -> toggleShift()
-            Kind.LANG -> {
-                isRussian = !isRussian
-                prefs().edit().putBoolean(PREF_LANG_RU, isRussian).apply()
+            Kind.LANG -> switchLanguage()
+            Kind.MORE -> {
+                symbolsPage = 1 - symbolsPage
+                rebuild()
+            }
+            Kind.NUMPAD -> {
+                numeric = Numeric.NUMBER
+                symbols = false
                 rebuild()
             }
             Kind.SYMBOLS -> {
+                symbolsPage = 0
                 symbols = true
                 rebuild()
             }
@@ -791,10 +792,21 @@ class KeyboardView(context: Context) : View(context) {
         }
     }
 
+    private fun switchLanguage() {
+        isRussian = !isRussian
+        prefs().edit().putBoolean(PREF_LANG_RU, isRussian).apply()
+        rebuild()
+    }
+
     private fun onKeyUp(k: Key, id: Int) {
         val service = context as? KeyboardService
         if (id == pendingPointer) cancelKeyLongPress()
 
+        if (k.kind == Kind.SPACE) {
+            if (spaceSwiped && numeric == Numeric.NONE && !symbols) switchLanguage()
+            else service?.onKeyPress(KEY_SPACE)
+            return
+        }
         if (k.kind == Kind.DELETE) {
             stopRepeat()
             return

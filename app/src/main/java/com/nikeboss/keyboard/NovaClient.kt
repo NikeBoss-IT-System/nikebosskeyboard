@@ -9,16 +9,17 @@ import org.json.JSONObject
 /** Запрос к серверу Nova AI. Вызывать не из главного потока. */
 object NovaClient {
 
-    private const val URL_CHAT = "https://nikeboss-ai.duckdns.org/api/chat"
+    const val DEFAULT_URL = "https://nikeboss-ai.duckdns.org/api/chat"
 
-    fun ask(token: String, prompt: String): String {
+    fun ask(url: String, token: String, prompt: String): String {
+        if (!url.startsWith("https://")) throw IOException("адрес должен начинаться с https://")
         val body = JSONObject()
             .put("messages", JSONArray().put(JSONObject().put("role", "user").put("content", prompt)))
             .put("deep", false)
             .put("web", false)
             .toString().toByteArray(Charsets.UTF_8)
 
-        val connection = URL(URL_CHAT).openConnection() as HttpURLConnection
+        val connection = URL(url).openConnection() as HttpURLConnection
         try {
             connection.requestMethod = "POST"
             connection.connectTimeout = 12000
