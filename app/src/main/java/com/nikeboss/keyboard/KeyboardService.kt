@@ -51,6 +51,8 @@ class KeyboardService : InputMethodService() {
 
     override fun onCreate() {
         super.onCreate()
+        (getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager)
+            .addPrimaryClipChangedListener { rememberClip() }
         loadUserWords()
         thread {
             ruDictionary = loadDictionary("dict_ru.txt")
@@ -80,7 +82,7 @@ class KeyboardService : InputMethodService() {
         // Полоска подсказок: высота постоянная, чтобы клавиши не прыгали
         val bar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            setBackgroundColor(Color.parseColor("#1C1C1D"))
+            setBackgroundColor(Color.parseColor("#0B1A2E"))
         }
         val nova = barText("⊞", Color.parseColor("#F2F2F7")) { showMenu() }
         bar.addView(nova, LinearLayout.LayoutParams((44 * resources.displayMetrics.density).toInt(), -1))
@@ -102,7 +104,7 @@ class KeyboardService : InputMethodService() {
 
         val panel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(Color.parseColor("#1A1A2E"))
+            setBackgroundColor(Color.parseColor("#12263F"))
             visibility = View.GONE
         }
         novaPanel = panel
@@ -193,14 +195,29 @@ class KeyboardService : InputMethodService() {
         val text = clip.getItemAt(0)?.text?.toString()?.takeIf { it.isNotBlank() && it.length <= 4000 } ?: return
         clips.remove(text)
         clips.add(0, text)
-        while (clips.size > 5) clips.removeAt(clips.size - 1)
+        while (clips.size > 20) clips.removeAt(clips.size - 1)
     }
 
+    /** Закреплённые тексты переживают перезапуск, остальные только в памяти. */
+    private fun pinned(): List<String> {
+        val json = org.json.JSONArray(prefs().getString("pinned", "[]"))
+        return List(json.length()) { json.getString(it) }
+    }
+
+    private fun savePinned(list: List<String>) =
+        prefs().edit().putString("pinned", org.json.JSONArray(list).toString()).apply()
+
     private fun showMenu() = showPanel(
-        "Меню",
+        "С Новым годом! 🎄",
         listOf(
             "Nova AI" to { showNovaActions() },
             "Буфер" to { showClipboard() },
+            "❄ Снег" to {
+                prefs().edit().putBoolean("snow", !prefs().getBoolean("snow", true)).apply()
+                closeNova()
+                keyboardView?.invalidate()
+                Unit
+            },
             "Смайлы" to { closeNova(); keyboardView?.toggleEmoji(); Unit },
             "Настройки" to {
                 closeNova()
@@ -210,13 +227,53 @@ class KeyboardService : InputMethodService() {
         )
     )
 
+    /** Буфер занимает всё место клавиатуры, чтобы тексты было видно и удобно нажимать. */
     private fun showClipboard() {
         rememberClip()
-        showPanel(if (clips.isEmpty()) "Буфер пуст" else "Нажми, чтобы вставить", emptyList())
-        clips.forEach { clip ->
-            val label = clip.replace('\n', ' ').let { if (it.length > 40) it.take(40) + "…" else it }
-            novaPanel?.addView(barText(label, Color.parseColor("#E8E8F0")) { onTextCommit(clip); closeNova() })
+        val panel = novaPanel ?: return
+        val keys = keyboardView ?: return
+        val height = keys.height
+        panel.removeAllViews()
+        val dp = resources.displayMetrics.density
+        val white = Color.parseColor("#F4FAFF")
+        val accent = Color.parseColor("#8FD0FF")
+
+        val header = LinearLayout(this)
+        header.addView(barText("← Назад", accent) { closeNova() })
+        header.addView(barText("📋 Буфер", white) {}, LinearLayout.LayoutParams(0, -2, 1f))
+        header.addView(barText("Очистить", accent) { clips.clear(); showClipboard() })
+        panel.addView(header)
+
+        val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val pins = pinned()
+        (pins + clips.filter { it !in pins }).forEach { clip ->
+            val isPinned = clip in pins
+            val row = LinearLayout(this).apply {
+                setBackgroundColor(Color.parseColor(if (isPinned) "#2C4A73" else "#1B3050"))
+            }
+            val body = barText(clip.take(200), white) { onTextCommit(clip); closeNova() }
+            body.maxLines = 3
+            body.ellipsize = android.text.TextUtils.TruncateAt.END
+            body.gravity = Gravity.CENTER_VERTICAL
+            row.addView(body, LinearLayout.LayoutParams(0, -2, 1f))
+            row.addView(barText(if (isPinned) "📌" else "📍", accent) {
+                savePinned(if (isPinned) pins - clip else pins + clip)
+                showClipboard()
+            })
+            row.addView(barText("✕", accent) {
+                clips.remove(clip)
+                savePinned(pins - clip)
+                showClipboard()
+            })
+            list.addView(row, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = (6 * dp).toInt() })
         }
+        if (list.childCount == 0) list.addView(barText("Скопируй текст, и он появится здесь", white) {})
+
+        // высота: клавиши минус строка заголовка
+        val body = ScrollView(this).apply { addView(list) }
+        panel.addView(body, -1, if (height > 0) height - (44 * dp).toInt() else (220 * dp).toInt())
+        panel.visibility = View.VISIBLE
+        keys.visibility = View.GONE
     }
 
     private fun prefs() = getSharedPreferences("nikeboss_keyboard", Context.MODE_PRIVATE)
@@ -270,6 +327,7 @@ class KeyboardService : InputMethodService() {
         novaRequest++
         novaPanel?.removeAllViews()
         novaPanel?.visibility = View.GONE
+        keyboardView?.visibility = View.VISIBLE
     }
 
     private fun showPanel(message: String, buttons: List<Pair<String, () -> Unit>>) {
@@ -306,7 +364,9 @@ class KeyboardService : InputMethodService() {
             listOf(
                 "Исправить" to action("Исправь ошибки и знаки препинания, не меняя смысл."),
                 "Вежливее" to action("Перепиши вежливее."),
-                "Спросить" to action("Ответь на это.")
+                "Спросить" to action("Ответь на это."),
+                "→EN" to action("Переведи на английский."),
+                "→RU" to action("Переведи на русский.")
             )
         )
     }

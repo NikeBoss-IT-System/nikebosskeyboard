@@ -30,19 +30,36 @@ class KeyboardView(context: Context) : View(context) {
         private const val EMOJI_COLS = 8
         private const val EMOJI_RECENT_MAX = 32
 
-        private val COLOR_BG = Color.parseColor("#1C1C1D")
-        private val COLOR_KEY = Color.parseColor("#2C2C2E")
-        private val COLOR_SPECIAL = Color.parseColor("#48484A")
-        private val COLOR_PRESSED = Color.parseColor("#636366")
-        private val COLOR_TEXT = Color.parseColor("#F2F2F7")
-        private val COLOR_HINT = Color.parseColor("#AEAEB2")
-        private val COLOR_ENTER = Color.parseColor("#D6D6D6")
-        private val COLOR_PURPLE = Color.parseColor("#B026FF")
+        private val COLOR_BG = Color.parseColor("#0B1A2E")
+        private val COLOR_KEY = Color.parseColor("#1B3050")
+        private val COLOR_SPECIAL = Color.parseColor("#2C4A73")
+        private val COLOR_PRESSED = Color.parseColor("#4A75A8")
+        private val COLOR_TEXT = Color.parseColor("#F4FAFF")
+        private val COLOR_HINT = Color.parseColor("#A9C8E8")
+        private val COLOR_ENTER = Color.parseColor("#CDEBFF")
+        private val COLOR_PURPLE = Color.parseColor("#3D8BD9")
         private val COLOR_BLUE = Color.parseColor("#00D4FF")
         private val COLOR_RED = Color.parseColor("#FF2E4C")
     }
 
     private enum class Kind { CHAR, SHIFT, DELETE, ENTER, SPACE, LANG, SYMBOLS, LETTERS, MORE, NUMPAD, SPACER }
+
+    private val snowPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+        .apply { color = Color.WHITE; alpha = 70 }
+
+    override fun draw(canvas: Canvas) {
+        super.draw(canvas)
+        if (!context.getSharedPreferences("nikeboss_keyboard", Context.MODE_PRIVATE).getBoolean("snow", true)) return
+        if (width == 0 || height == 0) return
+        val time = SystemClock.uptimeMillis() / 1000f
+        for (i in 0 until 28) {
+            val size = (1.2f + i % 3) * dp
+            val y = (i * 53f * dp + time * (8f + i % 5 * 4f) * dp) % height
+            val x = (i * 0.618f % 1f) * width + kotlin.math.sin(time + i) * 8f * dp
+            canvas.drawCircle(x, y, size, snowPaint)
+        }
+        postInvalidateDelayed(66)
+    }
 
     enum class Numeric { NONE, NUMBER, PHONE }
 
