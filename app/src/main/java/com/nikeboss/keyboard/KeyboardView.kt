@@ -737,9 +737,16 @@ class KeyboardView(context: Context) : View(context) {
             }
             MotionEvent.ACTION_MOVE -> {
                 for (i in 0 until event.pointerCount) {
-                    if (active[event.getPointerId(i)]?.kind == Kind.SPACE &&
-                        abs(event.getX(i) - spaceDownX) > 48f * dp
-                    ) spaceSwiped = true
+                    if (active[event.getPointerId(i)]?.kind != Kind.SPACE) continue
+                    val dx = event.getX(i) - spaceDownX
+                    // первые 24dp прощаем: палец часто чуть съезжает при обычном пробеле
+                    if (!spaceSwiped && abs(dx) < 24f * dp) continue
+                    val steps = TextRules.cursorSteps(dx, 14f * dp)
+                    if (steps != 0) {
+                        spaceSwiped = true
+                        spaceDownX += steps * 14f * dp
+                        (context as? KeyboardService)?.moveCursor(steps)
+                    }
                 }
                 if (popupKey != null) {
                     for (i in 0 until event.pointerCount) {
@@ -824,8 +831,7 @@ class KeyboardView(context: Context) : View(context) {
         if (id == pendingPointer) cancelKeyLongPress()
 
         if (k.kind == Kind.SPACE) {
-            if (spaceSwiped && numeric == Numeric.NONE && !symbols) switchLanguage()
-            else service?.onKeyPress(KEY_SPACE)
+            if (!spaceSwiped) service?.onKeyPress(KEY_SPACE)
             return
         }
         if (k.kind == Kind.DELETE) {

@@ -337,11 +337,19 @@ class KeyboardService : InputMethodService() {
         val scroll = ScrollView(this).apply { addView(text) }
         val maxHeight = (96 * resources.displayMetrics.density).toInt()
         panel.addView(scroll, -1, if (message.length > 90) maxHeight else -2)
-        val row = LinearLayout(this)
-        (buttons + ("✕" to { closeNova() })).forEach { (label, action) ->
-            row.addView(barText(label, Color.parseColor("#00D4FF"), action), LinearLayout.LayoutParams(0, -2, 1f))
+        // крупные кнопки по три в ряд
+        val dp = resources.displayMetrics.density
+        (buttons + ("✕ Закрыть" to { closeNova() })).chunked(3).forEach { group ->
+            val row = LinearLayout(this)
+            group.forEach { (label, action) ->
+                val button = barText(label, Color.parseColor("#F4FAFF"), action)
+                button.setBackgroundColor(Color.parseColor("#2C4A73"))
+                row.addView(button, LinearLayout.LayoutParams(0, (48 * dp).toInt(), 1f).apply {
+                    setMargins((3 * dp).toInt(), (3 * dp).toInt(), (3 * dp).toInt(), (3 * dp).toInt())
+                })
+            }
+            panel.addView(row)
         }
-        panel.addView(row)
         panel.visibility = View.VISIBLE
     }
 
@@ -527,6 +535,21 @@ class KeyboardService : InputMethodService() {
         keyboardView?.syncShift(needsCapital())
         if (code == KeyboardView.KEY_ENTER) {
             keyboardView?.postDelayed({ keyboardView?.syncShift(needsCapital()) }, 120)
+        }
+    }
+
+    fun moveCursor(steps: Int) {
+        val ic = currentInputConnection ?: return
+        autoSpace = false
+        lastCharWasSpace = false
+        correction = null
+        repeat(kotlin.math.abs(steps)) {
+            // у края текста стрелка увела бы фокус из поля
+            val next = if (steps < 0) ic.getTextBeforeCursor(1, 0) else ic.getTextAfterCursor(1, 0)
+            if (next.isNullOrEmpty()) return
+            sendDownUpKeyEvents(
+                if (steps < 0) android.view.KeyEvent.KEYCODE_DPAD_LEFT else android.view.KeyEvent.KEYCODE_DPAD_RIGHT
+            )
         }
     }
 

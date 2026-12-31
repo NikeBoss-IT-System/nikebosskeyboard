@@ -69,6 +69,12 @@ class LogicTest {
         assertEquals("NikeBoss", TextRules.matchCase("Nike", found))
     }
 
+    @Test fun cursorSwipe() {
+        assertEquals(0, TextRules.cursorSteps(9f, 10f))
+        assertEquals(2, TextRules.cursorSteps(25f, 10f))
+        assertEquals(-2, TextRules.cursorSteps(-25f, 10f))
+    }
+
     @Test fun wordAndCase() {
         assertEquals("при", TextRules.currentWord("Ну (при"))
         assertEquals("", TextRules.currentWord("2026"))

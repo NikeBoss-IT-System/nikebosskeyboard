@@ -22,6 +22,9 @@ object TextRules {
             word.all { it.lowercaseChar() in 'а'..'я' || it.lowercaseChar() == 'ё' || it == '-' } &&
             word.drop(1).none { it.isUpperCase() }
 
+    /** На сколько символов сдвинуть курсор при свайпе на dx пикселей. */
+    fun cursorSteps(dx: Float, step: Float): Int = (dx / step).toInt()
+
     fun matchCase(typed: String, word: String): String = when {
         word.drop(1).any { it.isUpperCase() } -> word
         typed.length > 1 && typed.all { !it.isLetter() || it.isUpperCase() } -> word.uppercase()
